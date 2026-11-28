@@ -27,7 +27,7 @@ SOFTWARE.
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Model Rendering Studio — R02a</title>
+<title>Model Rendering Studio — R03a</title>
 <meta name="description" content="Turn a .glb, .gltf or .fbx 3D model into a game-ready sprite sheet in your browser, including character animations. Nothing is uploaded.">
 </head>
 <body>
@@ -207,7 +207,7 @@ SOFTWARE.
   .mat-row input[type="color"] { width: 28px; height: 24px; border: 2px solid var(--surface2); border-radius: 5px; background: none; padding: 0; cursor: pointer; }
 </style>
 
-<nav style="margin:12px 0"><a href="../index.html">← Game Graphics Workshop</a></nav><h1>Model Rendering Studio <small style="font-size:14px">R02a</small></h1>
+<nav style="margin:12px 0"><a href="../index.html">← Game Graphics Workshop</a></nav><h1>Model Rendering Studio <small style="font-size:14px">R03a</small></h1>
 <p class="subtitle">Turn any 3D model (.glb, .gltf or .fbx) into one game-ready sprite sheet: a resting frame, animation frames from one or many clips, an optional spin strip and optional tilted frames, all cropped to the same box. What you see in the dashed square is what gets rendered. Everything runs in your browser; nothing is uploaded.</p>
 
 <div class="drop-zone" id="dropZone" >
@@ -219,6 +219,7 @@ SOFTWARE.
   <p id="testFoxStatus" role="status">Ready. Internet required for the sample and renderer.</p>
 </div>
 <div id="loadNotice" hidden></div>
+<section class="render-section" style="margin-top:12px"><h3>Editable project</h3><p class="hint">Save your original model and settings for later editing. This is not a game graphics export. R03a supports main model files and embedded animations; attached props and added animation files are not yet supported.</p><div class="btn-row" style="margin-top:10px"><button class="btn btn-ghost" id="projectOpen" type="button">Open Project (.zip)</button><button class="btn btn-ghost" id="projectSave" type="button">Save Project (.zip)</button></div><input type="file" id="projectInput" accept=".zip" hidden><p class="hint" role="status" id="projectStatus">Load a model to start.</p></section>
 
 <div class="workspace" id="workspace" hidden>
   <div class="viewport-wrap" id="viewportWrap">
@@ -507,6 +508,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   let flightMats = [];
   const originals = new Map();   // material -> { color, map } so natural colors can always come back
   let objectUrls = [];
+  let projectFiles = [], embeddedClipCount = 0, projectBusy = false;
   const DEFAULT_CAM = new THREE.Vector3(1.1, 0.9, 2.6);
   const v = new THREE.Vector3();
 
@@ -690,7 +692,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   const baseName = p => decodeURIComponent(p.split(/[\\/]/).pop().split('?')[0]);
 
   async function handleFiles(files) {
-    if (!files.length) return;
+    if (!files.length) return false;
     const main = files.find(f => /\.glb$/i.test(f.name)) || files.find(f => /\.gltf$/i.test(f.name)) || files.find(f => /\.fbx$/i.test(f.name));
     if (!main) {
       notice('error', '<strong>No model file found.</strong> Choose a <strong>.glb</strong> or <strong>.fbx</strong> file, or a <strong>.gltf</strong> file together with its <strong>.bin</strong> file.');
@@ -724,6 +726,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     // A .gltf loaded from a blob: URL resolves "scene.bin" to "blob:<origin>/scene.bin",
     // so always match by file name first.
     manager.setURLModifier(url => url.startsWith('data:') ? url : (urlMap[baseName(url)] || url));
+    return new Promise(resolve => {
     const onLoaded = gltf => {
       try {
         originals.clear();
@@ -751,23 +754,30 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           ? 'Model: <strong>' + escapeHtml(ex.title || 'Untitled') + '</strong> by ' + escapeHtml(ex.author) +
             ' · ' + escapeHtml(ex.license || 'license unknown') + '. If the license is CC-BY, credit the author in the game.'
           : '';
+        projectFiles = files.slice();
+        embeddedClipCount = clips.length;
+        atlasBlob = atlasJson = null; saveRow.hidden = true; outputGrid.innerHTML = '';
         describeOutput();
+        resolve(true);
         statusEl.textContent = skinned
           ? 'Animated model loaded. Auto-orient, roll, spin and tilt frames were turned off for it. Pick a view (Back or Front), choose clips, then render.'
           : 'Model loaded. Orbit the camera to the angle you want, then render.';
       } catch (err) {
         notice('error', '<strong>The model loaded but could not be set up:</strong> ' + escapeHtml(err.message));
+        resolve(false);
       }
     };
     const onError = err => {
       notice('error', '<strong>The model could not be loaded.</strong> ' + escapeHtml((err && err.message) || String(err)) +
         '<br>If you have a .glb version of the model, try that; it is one self-contained file.');
+      resolve(false);
     };
     if (/\.fbx$/i.test(main.name)) {
       new FBXLoader(manager).load(urlMap[main.name], obj => onLoaded({ scene: obj, animations: obj.animations || [] }), undefined, onError);
     } else {
       makeLoader(manager).load(urlMap[main.name], onLoaded, undefined, onError);
     }
+    });
   }
 
   // Loads one extra file (animations or a prop) from a File, .glb/.gltf (self-contained) or .fbx.
@@ -1848,6 +1858,70 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   const insideClaude = !!(window.claude && window.claude.use);
   let downloads = null;
   if (insideClaude) window.claude.use('downloads').then(d => { downloads = d; }).catch(() => {});
+
+  // R03a: original model files plus versioned editable settings. No rendered output.
+  const projectIds = ['objName','autoOrient','rotXSlider','rotYSlider','rotZSlider','recolor','variants','color1','color2','keyIntensity','rimIntensity','ambIntensity','sweepMode','sweepRows','sweepMin','sweepMax','spinFrames','spinRange','tiltFrames','outSize','productionMode','animFrames','inPlace'];
+  const projectStatus = $('projectStatus');
+  function projectControls() {
+    return Object.fromEntries(projectIds.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value]));
+  }
+  function projectLock(on) {
+    projectBusy = on;
+    ['projectOpen','projectSave','loadTestFox','fileInput','renderBtn','propBtn','addAnimBtn'].forEach(id => $(id).disabled = on);
+  }
+  $('projectSave').addEventListener('click', async () => {
+    if (projectBusy || rendering) return;
+    if (!model || !projectFiles.length) { projectStatus.textContent = 'Load a model first.'; return; }
+    if (propHolder || clips.length !== embeddedClipCount) { projectStatus.textContent = 'Project save does not yet support attached props or separately added clips. Nothing was saved.'; return; }
+    projectLock(true);
+    try {
+      const zip = new JSZip();
+      const settings = {format:'ggw-renderer-project',version:1,controls:projectControls(),camera:{position:camera.position.toArray(),target:controls.target.toArray()},alignment:{position:align.position.toArray(),quaternion:align.quaternion.toArray(),scale:fit.scale.toArray()},parts:meshList(model).map(m=>m.visible),materials:matEntries.map(({name,on,hex})=>({name,on,hex})),clips:clipState.map(s=>({...s})),activeClip:clips.indexOf(currentClip),time:clipTime(),files:projectFiles.map((f,i)=>({name:f.name,path:'assets/'+i,type:f.type}))};
+      settings.files.forEach((f,i)=>zip.file(f.path,projectFiles[i]));
+      zip.file('project.json',JSON.stringify(settings,null,2));
+      downloadBlob(await zip.generateAsync({type:'blob'}),fileName()+'_renderer_project.zip');
+      projectStatus.textContent = 'Editable project prepared. Check Downloads.';
+    } catch(e) { projectStatus.textContent = 'Save failed: '+e.message; }
+    finally { projectLock(false); }
+  });
+  $('projectOpen').addEventListener('click',()=> $('projectInput').click());
+  $('projectInput').addEventListener('change',async()=>{
+    const file=$('projectInput').files[0]; $('projectInput').value='';
+    if(!file || projectBusy || rendering) return;
+    if(model && !confirm('Replace the current model and settings with this project?')) return;
+    projectLock(true);
+    try {
+      const zip=await JSZip.loadAsync(file);
+      const entry=zip.file('project.json');
+      if(!entry) throw Error('Not an editable renderer project. Game export ZIPs cannot be opened here.');
+      const p=JSON.parse(await entry.async('string'));
+      const vec=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(Number.isFinite);
+      if(p.format!=='ggw-renderer-project'||p.version!==1||!p.controls||!Array.isArray(p.files)||!p.files.length||!vec(p.camera?.position,3)||!vec(p.camera?.target,3)||!vec(p.alignment?.position,3)||!vec(p.alignment?.quaternion,4)||!vec(p.alignment?.scale,3)||!Array.isArray(p.parts)||!Array.isArray(p.materials)||!Array.isArray(p.clips)||!Number.isFinite(p.time)) throw Error('Invalid or unsupported project settings.');
+      for(const id of projectIds) if(typeof p.controls[id]!==($(id).type==='checkbox'?'boolean':'string')) throw Error('Missing or invalid setting: '+id);
+      const files=await Promise.all(p.files.map(async(f,i)=>{
+        if(f.path!=='assets/'+i||typeof f.name!=='string'||!zip.file(f.path)) throw Error('Missing model asset.');
+        return new File([await zip.file(f.path).async('uint8array')],f.name,{type:f.type||''});
+      }));
+      if(!await handleFiles(files)) throw Error('Model could not be restored.');
+      setPlaying(false);
+      for(const id of projectIds) {const el=$(id); if(el.type==='checkbox') el.checked=p.controls[id]; else el.value=p.controls[id];}
+      // Rebuild orientation with saved controls, then restore exact saved fit.
+      setupModel(currentGltf);
+      align.position.fromArray(p.alignment.position); align.quaternion.fromArray(p.alignment.quaternion); fit.scale.fromArray(p.alignment.scale);
+      for(const id of projectIds) if(id!=='autoOrient') {$(id).dispatchEvent(new Event('input')); $(id).dispatchEvent(new Event('change'));}
+      if(p.parts.length!==meshList(model).length||p.clips.length!==clips.length) throw Error('Model structure differs from saved settings.');
+      meshList(model).forEach((m,i)=>m.visible=!!p.parts[i]); buildPartsList();
+      matEntries.forEach(e=>{const s=p.materials.find(m=>m.name===e.name);if(s){e.on=!!s.on;e.hex=s.hex;}});
+      buildMaterialList();
+      clipState=p.clips.map(s=>({on:!!s.on,frames:Math.max(1,Math.min(64,+s.frames||1)),loop:!!s.loop}));
+      if(clips[p.activeClip]) {selectClip(p.activeClip);setPlaying(false);mixer.setTime(p.time);lockRoot();syncScrub();}
+      refreshClipUi();
+      tween=null; camera.position.fromArray(p.camera.position);controls.target.fromArray(p.camera.target);controls.update();
+      applyPose();applyColor(0);describeOutput();
+      projectStatus.textContent='Project restored. Preview paused at saved pose. Render again to export graphics.';
+    } catch(e){projectStatus.textContent='Open failed: '+e.message;}
+    finally{projectLock(false);}
+  });
 
   // R02: encode the completed atlas, never the live preview.
   const saveWebp = $('saveWebp'), saveFrames = $('saveFrames');
