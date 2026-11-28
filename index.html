@@ -27,7 +27,7 @@ SOFTWARE.
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Model Rendering Studio — R02</title>
+<title>Model Rendering Studio — R02a</title>
 <meta name="description" content="Turn a .glb, .gltf or .fbx 3D model into a game-ready sprite sheet in your browser, including character animations. Nothing is uploaded.">
 </head>
 <body>
@@ -207,7 +207,7 @@ SOFTWARE.
   .mat-row input[type="color"] { width: 28px; height: 24px; border: 2px solid var(--surface2); border-radius: 5px; background: none; padding: 0; cursor: pointer; }
 </style>
 
-<h1>Model Rendering Studio <small style="font-size:14px">R02</small></h1>
+<h1>Model Rendering Studio <small style="font-size:14px">R02a</small></h1>
 <p class="subtitle">Turn any 3D model (.glb, .gltf or .fbx) into one game-ready sprite sheet: a resting frame, animation frames from one or many clips, an optional spin strip and optional tilted frames, all cropped to the same box. What you see in the dashed square is what gets rendered. Everything runs in your browser; nothing is uploaded.</p>
 
 <div class="drop-zone" id="dropZone" >
@@ -1855,10 +1855,27 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const count = Object.keys(JSON.parse(atlasJson).frames).length;
     saveWebp.textContent = count === 1 ? 'Save WebP image' : 'Save WebP sprite sheet + JSON (.zip)';
     saveFrames.hidden = count === 1;
+    saveFrames.style.display = count === 1 ? "none" : "";
   }
   async function encodeWebp(canvas) {
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.95));
-    if (!blob || blob.type !== 'image/webp') throw new Error('WebP encoding unavailable or image too large. Original PNG export remains available.');
+    let blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.95));
+    if (!blob || blob.type !== 'image/webp') {
+      saveNote.textContent = 'Loading WebAssembly WebP encoder…';
+      const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
+      const errors = [];
+      for (const url of ['https://esm.sh/@jsquash/webp@1.5.0','https://cdn.jsdelivr.net/npm/@jsquash/webp@1.5.0/+esm','https://esm.sh/@jsquash/webp@1.5.0?bundle']) {
+        try {
+          const codec = await import(url);
+          blob = new Blob([await codec.encode(pixels,{quality:95})],{type:'image/webp'});
+          break;
+        } catch(error) { errors.push(error.message); }
+      }
+      if (!blob || blob.type !== 'image/webp') throw Error('WebP encoder failed: '+errors.join(' / '));
+    }
+    const bytes = new Uint8Array(await blob.slice(0,12).arrayBuffer());
+    if (String.fromCharCode(...bytes.slice(0,4)) !== 'RIFF' || String.fromCharCode(...bytes.slice(8,12)) !== 'WEBP') throw Error('Invalid WebP container.');
+    const decoded = await createImageBitmap(blob);
+    try { if(decoded.width !== canvas.width || decoded.height !== canvas.height) throw Error('WebP dimensions changed.'); } finally { decoded.close(); }
     return blob;
   }
   function downloadBlob(blob, filename) {
