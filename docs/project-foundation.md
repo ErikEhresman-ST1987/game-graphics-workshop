@@ -47,3 +47,6 @@ Guardrails: not a general-purpose 3D modeler, illustration suite or game engine.
 
 ## Acceptance and open issues
 Visual quality, real game usefulness, repeatability, touch usability, editable save/reopen, performance, license compatibility, WebP/JSON interoperability and regression checks. Test real assets such as industrial equipment, barn, terrain, chicken animation, cockpit and civilian character as appropriate. No claim of full workshop readiness. Current outstanding: stale loading text, mode clutter, manual model import, advanced regressions, editable renderer projects, game playback and donor interoperability. W01 runtime verification pending.
+
+## W01 acceptance — 2026-11-28
+User verified all five checks: W01 home screen, studio launch, fox loading/rendering, direct WebP export and return navigation. W01 is complete; this acceptance supersedes earlier pending status. R03 is next. Preserve a clear distinction between editable project saves and finished game exports. Investigate self-contained model/supporting asset persistence and settings restoration before implementation.
