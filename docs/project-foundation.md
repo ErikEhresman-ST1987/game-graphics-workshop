@@ -50,3 +50,7 @@ Visual quality, real game usefulness, repeatability, touch usability, editable s
 
 ## W01 acceptance — 2026-11-28
 User verified all five checks: W01 home screen, studio launch, fox loading/rendering, direct WebP export and return navigation. W01 is complete; this acceptance supersedes earlier pending status. R03 is next. Preserve a clear distinction between editable project saves and finished game exports. Investigate self-contained model/supporting asset persistence and settings restoration before implementation.
+
+
+## R03a acceptance — 2026-11-28
+User verified project creation and all five restoration checks: model restored without original file selection, camera angle restored, Animation mode restored, Walk and Run selected and Survey unselected, and rendering works normally. R03a is accepted for the tested embedded-animation fox workflow. Separate imported animations and attached props remain unsupported and saves with them are blocked. Individual lighting/material/visibility/pose restoration and other model formats have not been independently verified. R03b is next, followed by broader R03c verification. Interface refinement should clearly distinguish editable project ZIPs from game graphics ZIPs; user initially selected the latter during testing.
