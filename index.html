@@ -27,7 +27,7 @@ SOFTWARE.
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Sprite Renderer</title>
+<title>Model Rendering Studio — R01</title>
 <meta name="description" content="Turn a .glb, .gltf or .fbx 3D model into a game-ready sprite sheet in your browser, including character animations. Nothing is uploaded.">
 </head>
 <body>
@@ -207,7 +207,7 @@ SOFTWARE.
   .mat-row input[type="color"] { width: 28px; height: 24px; border: 2px solid var(--surface2); border-radius: 5px; background: none; padding: 0; cursor: pointer; }
 </style>
 
-<h1>Sprite Renderer</h1>
+<h1>Model Rendering Studio <small style="font-size:14px">R01</small></h1>
 <p class="subtitle">Turn any 3D model (.glb, .gltf or .fbx) into one game-ready sprite sheet: a resting frame, animation frames from one or many clips, an optional spin strip and optional tilted frames, all cropped to the same box. What you see in the dashed square is what gets rendered. Everything runs in your browser; nothing is uploaded.</p>
 
 <div class="drop-zone" id="dropZone" >
@@ -444,6 +444,8 @@ SOFTWARE.
 
   <div class="render-section">
     <h3>Render</h3>
+    <label for="productionMode">Production mode</label>
+    <select id="productionMode" class="select" style="width:100%;min-height:48px;margin:8px 0"><option value="static">Static image</option><option value="animation">Animation</option><option value="advanced">Advanced sprite sheet (spin, tilt, sweep, variants)</option></select>
     <div class="sprite-list" id="spriteList"></div>
     <button class="btn btn-primary" id="renderBtn" type="button" style="width:100%">Render sprite sheet</button>
     <div class="progress-bar" id="progressBar" hidden><div class="fill" id="progressFill"></div></div>
@@ -562,7 +564,21 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   $('objName').addEventListener('input', describeOutput);
   $('autoOrient').addEventListener('change', () => { if (currentGltf) { setupModel(currentGltf); } });
 
+  function productionMode() { return $('productionMode').value; }
   function describeOutput() {
+    const mode = productionMode();
+    $('renderBtn').textContent = mode === 'static' ? 'Render Single Image' : mode === 'animation' ? 'Render Animation' : 'Render Advanced Sprite Sheet';
+    if (mode === 'static') {
+      $('spriteList').textContent = 'One image from the current camera direction and pose. No animation, spin or tilt frames.';
+      saveNote.textContent = 'PNG and JSON in ZIP (direct WebP export planned for R02).';
+      return;
+    }
+    if (mode === 'animation') {
+      const sel = selectedClips();
+      $('spriteList').textContent = 'Resting frame plus ' + sel.reduce((n,c)=>n+c.frames,0) + ' animation frames. Select clips in Animation above.';
+      saveNote.textContent = 'PNG atlas and named animation JSON in ZIP.';
+      return;
+    }
     if ($('sweepMode').checked) {
       const rowsN = +$('sweepRows').value, spinN = Math.max(1, +$('spinFrames').value);
       const colorN = $('recolor').checked ? +$('variants').value : 1;
@@ -588,6 +604,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     $('spriteList').innerHTML = items.map(t => '<div class="sprite-item"><div class="dot"></div> ' + escapeHtml(t) + '</div>').join('');
     saveNote.textContent = 'Contains ' + fileName() + '_atlas.png (every frame on one sheet) and ' + fileName() + '_atlas.json (where each frame sits).';
   }
+  $('productionMode').addEventListener('change', describeOutput);
   describeOutput();
 
   // − / + on both sides of every slider. Tap for one step, hold to repeat.
@@ -1431,27 +1448,32 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
   renderBtn.addEventListener('click', async () => {
     if (!model) return;
+    const mode = productionMode();
+    if (mode === 'animation' && !selectedClips().length) { statusEl.textContent = 'Select at least one animation clip above.'; return; }
+    setPlaying(false);
     renderBtn.disabled = true;
+    $('productionMode').disabled = true;
     saveRow.hidden = true;
     outputGrid.innerHTML = '';
-    try { await ($('sweepMode').checked ? renderSweep() : renderAll()); }
+    try { await (mode === 'advanced' && $('sweepMode').checked ? renderSweep() : renderAll(mode)); }
     catch (err) { statusEl.textContent = 'Rendering failed: ' + err.message; }
     finally { rendering = false; }
     renderBtn.disabled = false;
+    $('productionMode').disabled = false;
     progressBar.hidden = true;
   });
 
-  async function renderAll() {
+  async function renderAll(mode = 'advanced') {
     const size = +$('outSize').value;
-    const spinCount = +$('spinFrames').value;
-    const tiltCount = +$('tiltFrames').value;
+    const spinCount = mode === 'advanced' ? +$('spinFrames').value : 0;
+    const tiltCount = mode === 'advanced' ? +$('tiltFrames').value : 0;
     const spinRange = +$('spinRange').value * Math.PI / 180;
-    const recolor = $('recolor').checked;
+    const recolor = mode === 'advanced' && $('recolor').checked;
     const rows = recolor ? +$('variants').value : 1;
     const autoOrient = $('autoOrient').checked;
     atlasName = fileName();
     atlasSuffix = '_atlas';
-    const sel = selectedClips();
+    const sel = mode === 'static' ? [] : selectedClips();
     const animCount = sel.reduce((a, c) => a + c.frames, 0);
     const legacyKeys = sel.length === 1;   // one clip: keep the original anim_0..N keys
     const clipKey = n => n.replace(/[^a-z0-9_]+/gi, '_').replace(/^_+|_+$/g, '') || 'clip';
@@ -1625,7 +1647,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
     describeOutput();
     saveRow.hidden = false;
-    statusEl.textContent = 'Done. ' + out.length + ' frame' + (out.length > 1 ? 's' : '') + ' packed into one sprite sheet.';
+    statusEl.textContent = mode === 'static' ? 'Done. Single image rendered.' : 'Done. ' + out.length + ' frame' + (out.length > 1 ? 's' : '') + ' packed into one sprite sheet.';
   }
 
   // ---------- Angle sweep (impostor sheet for a 3D game) ----------
