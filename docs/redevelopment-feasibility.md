@@ -29,3 +29,6 @@ Review source and licenses of construction and sprite capture candidates. Use an
 
 ## Repository transition
 Game Graphics Workshop now has its own repository. Sprite Factory is the preserved source of reusable components; no production migration is implied. The root page is the F01-A1 experiment, not the final workshop interface.
+
+## Current direction supersedes initial sequence
+See [living project foundation](project-foundation.md). Rendering feasibility and R01/R02 are complete; W01 establishes the launcher before R03. Construction is deferred until renderer completion. Original notes above are retained as historical context.
