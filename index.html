@@ -27,7 +27,7 @@ SOFTWARE.
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Model Rendering Studio — R01</title>
+<title>Model Rendering Studio — R02</title>
 <meta name="description" content="Turn a .glb, .gltf or .fbx 3D model into a game-ready sprite sheet in your browser, including character animations. Nothing is uploaded.">
 </head>
 <body>
@@ -207,7 +207,7 @@ SOFTWARE.
   .mat-row input[type="color"] { width: 28px; height: 24px; border: 2px solid var(--surface2); border-radius: 5px; background: none; padding: 0; cursor: pointer; }
 </style>
 
-<h1>Model Rendering Studio <small style="font-size:14px">R01</small></h1>
+<h1>Model Rendering Studio <small style="font-size:14px">R02</small></h1>
 <p class="subtitle">Turn any 3D model (.glb, .gltf or .fbx) into one game-ready sprite sheet: a resting frame, animation frames from one or many clips, an optional spin strip and optional tilted frames, all cropped to the same box. What you see in the dashed square is what gets rendered. Everything runs in your browser; nothing is uploaded.</p>
 
 <div class="drop-zone" id="dropZone" >
@@ -452,6 +452,8 @@ SOFTWARE.
     <div class="status" id="status"></div>
     <div id="saveRow" hidden style="margin-top:12px">
       <button class="btn btn-primary" id="saveBtn" type="button" style="width:100%;background:var(--green)">Save sprites (.zip)</button>
+      <button class="btn" id="saveWebp" type="button" style="width:100%;margin-top:8px">Save WebP image</button>
+      <button class="btn" id="saveFrames" type="button" style="width:100%;margin-top:8px">Save individual WebP frames (.zip)</button>
       <p class="hint" id="saveNote" style="margin-top:6px"></p>
     </div>
   </div>
@@ -570,7 +572,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     $('renderBtn').textContent = mode === 'static' ? 'Render Single Image' : mode === 'animation' ? 'Render Animation' : 'Render Advanced Sprite Sheet';
     if (mode === 'static') {
       $('spriteList').textContent = 'One image from the current camera direction and pose. No animation, spin or tilt frames.';
-      saveNote.textContent = 'PNG and JSON in ZIP (direct WebP export planned for R02).';
+      saveNote.textContent = 'Save a direct WebP image or the original PNG + JSON ZIP.';
       return;
     }
     if (mode === 'animation') {
@@ -1647,6 +1649,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
     describeOutput();
     saveRow.hidden = false;
+    refreshExportButtons();
     statusEl.textContent = mode === 'static' ? 'Done. Single image rendered.' : 'Done. ' + out.length + ' frame' + (out.length > 1 ? 's' : '') + ' packed into one sprite sheet.';
   }
 
@@ -1835,6 +1838,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     outputGrid.appendChild(card);
     describeOutput();
     saveRow.hidden = false;
+    refreshExportButtons();
     statusEl.textContent = 'Done. ' + out.length + ' frames packed into one angle sweep sheet.';
   }
 
@@ -1844,6 +1848,70 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   const insideClaude = !!(window.claude && window.claude.use);
   let downloads = null;
   if (insideClaude) window.claude.use('downloads').then(d => { downloads = d; }).catch(() => {});
+
+  // R02: encode the completed atlas, never the live preview.
+  const saveWebp = $('saveWebp'), saveFrames = $('saveFrames');
+  function refreshExportButtons() {
+    const count = Object.keys(JSON.parse(atlasJson).frames).length;
+    saveWebp.textContent = count === 1 ? 'Save WebP image' : 'Save WebP sprite sheet + JSON (.zip)';
+    saveFrames.hidden = count === 1;
+  }
+  async function encodeWebp(canvas) {
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.95));
+    if (!blob || blob.type !== 'image/webp') throw new Error('WebP encoding unavailable or image too large. Original PNG export remains available.');
+    return blob;
+  }
+  function downloadBlob(blob, filename) {
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  async function exportWebp(individual) {
+    if (!atlasBlob || !atlasJson) return;
+    const source = atlasBlob, meta = JSON.parse(atlasJson), base = atlasName + atlasSuffix;
+    const buttons = [saveBtn, saveWebp, saveFrames];
+    buttons.forEach(b => b.disabled = true);
+    saveNote.textContent = 'Preparing WebP…';
+    const url = URL.createObjectURL(source);
+    try {
+      const image = new Image();
+      await new Promise((resolve,reject) => { image.onload = resolve; image.onerror = () => reject(new Error('Cannot decode rendered atlas')); image.src = url; });
+      const canvas = document.createElement('canvas');
+      const entries = Object.entries(meta.frames);
+      if (!individual) {
+        canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+        canvas.getContext('2d').drawImage(image,0,0);
+        const blob = await encodeWebp(canvas);
+        if (entries.length === 1) {
+          downloadBlob(blob, meta.name + '.webp');
+        } else {
+          const zip = new JSZip();
+          meta.image = base + '.webp';
+          zip.file(meta.image,blob);
+          zip.file(base + '.json',JSON.stringify(meta,null,2));
+          downloadBlob(await zip.generateAsync({type:'blob'}),base + '_webp.zip');
+        }
+      } else {
+        const zip = new JSZip();
+        const manifest = {name:meta.name, clips:meta.clips || {}, frames:{}};
+        for (const [key,f] of entries) {
+          canvas.width=f.w; canvas.height=f.h;
+          canvas.getContext('2d').drawImage(image,f.x,f.y,f.w,f.h,0,0,f.w,f.h);
+          const filename = key + '.webp';
+          zip.file(filename,await encodeWebp(canvas));
+          manifest.frames[key] = {image:filename,w:f.w,h:f.h};
+        }
+        zip.file('frames.json',JSON.stringify(manifest,null,2));
+        downloadBlob(await zip.generateAsync({type:'blob'}),base + '_frames_webp.zip');
+      }
+      saveNote.textContent = 'WebP export prepared. Check Downloads.';
+    } catch(err) { saveNote.textContent = 'Export failed: ' + err.message; }
+    finally { URL.revokeObjectURL(url); buttons.forEach(b => b.disabled = false); }
+  }
+  saveWebp.addEventListener('click',()=>exportWebp(false));
+  saveFrames.addEventListener('click',()=>exportWebp(true));
 
   saveBtn.addEventListener('click', async () => {
     if (!atlasBlob) return;
